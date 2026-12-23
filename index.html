@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Instant Direct MoMo Payment</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f4f6f9; color: #1f2937; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+    .card { background: #fff; width: 100%; max-width: 420px; padding: 26px 22px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.06); }
+    h1 { font-size: 1.35rem; text-align: center; color: #0f172a; margin-bottom: 4px; }
+    .subtitle { font-size: 0.88rem; color: #64748b; text-align: center; margin-bottom: 20px; }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    input, select { width: 100%; padding: 13px 12px; font-size: 1rem; border: 1.5px solid #cbd5e1; border-radius: 10px; outline: none; }
+    input:focus, select:focus { border-color: #eab308; }
+    .btn { width: 100%; padding: 15px; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 6px; }
+    .btn-primary { background: #eab308; color: #0f172a; }
+    .btn-secondary { background: #0f172a; color: #fff; }
+    .btn-outline { background: #f8fafc; color: #0f172a; border: 1.5px solid #cbd5e1; }
+    .step-box { display: none; margin-top: 10px; }
+    .summary { background: #fefce8; border: 1px solid #fde047; border-radius: 12px; padding: 14px; margin-bottom: 14px; font-size: 0.92rem; line-height: 1.7; }
+    .summary strong { color: #0f172a; }
+    .momo-num { font-size: 1.25rem; font-weight: 800; letter-spacing: 0.03em; color: #0f172a; }
+    .copy-msg { font-size: 0.8rem; color: #16a34a; text-align: center; margin-top: 6px; min-height: 18px; }
+    .history { margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 14px; }
+    .history h3 { font-size: 0.8rem; text-transform: uppercase; color: #64748b; margin-bottom: 8px; }
+    .history-item { display: flex; justify-content: space-between; font-size: 0.84rem; padding: 7px 0; border-bottom: 1px solid #f1f5f9; }
+    .history-amount { font-weight: 700; color: #16a34a; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h1 id="bizTitle">Direct Instant Pay</h1>
+  <p class="subtitle">Money hits your MoMo wallet immediately</p>
+
+  <!-- Step 1: Enter Amount & Customer Phone -->
+  <form id="payForm">
+    <div class="form-group">
+      <label for="amount">Amount (GHS)</label>
+      <input type="number" id="amount" step="0.01" min="1" placeholder="e.g. 50.00" required />
+    </div>
+
+    <div class="form-group">
+      <label for="phone">Customer Phone Number</label>
+      <input type="tel" id="phone" placeholder="e.g. 0241234567" required />
+    </div>
+
+    <div class="form-group">
+      <label for="network">Send To Network</label>
+      <select id="network">
+        <option value="MTN">MTN MoMo</option>
+        <option value="TELECEL">Telecel Cash</option>
+        <option value="AT">AT Money</option>
+      </select>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Generate Payment Instructions</button>
+  </form>
+
+  <!-- Step 2: Direct Transfer Details -->
+  <div id="payInstructions" class="step-box">
+    <div class="summary" id="instructionDetails"></div>
+    <button type="button" class="btn btn-outline" id="copyNumBtn">Copy MoMo Number</button>
+    <a id="dialLink" href="tel:*170%23" style="text-decoration:none; display:block;">
+      <button type="button" class="btn btn-primary" style="margin-top:8px;">Dial USSD Code (*170#)</button>
+    </a>
+    <button type="button" class="btn btn-secondary" id="confirmBtn" style="margin-top:8px;">Mark as Paid (SMS Received)</button>
+    <div class="copy-msg" id="copyMsg"></div>
+  </div>
+
+  <!-- Local Device History -->
+  <div class="history" id="historySection" style="display:none;">
+    <h3>Confirmed Payments (This Device)</h3>
+    <div id="historyList"></div>
+  </div>
+</div>
+
+<script>
+  // =========================================================
+  // CONFIGURE YOUR RECEIVING MOMO NUMBERS HERE
+  // =========================================================
+  const BUSINESS_NAME = "My Store";
+  const ACCOUNTS = {
+    MTN:     { label: "MTN MoMo",     number: "0559716934", name: "ENOCH MALKUMA SOPULTEY", ussd: "*170#" },
+    TELECEL: { label: "Telecel Cash", number: "0509143516", name: "ENOCH MALKUMA SOPULTEY", ussd: "*110#" },
+    AT:      { label: "AT Money",     number: "0279401372", name: "ENOCH MALKUMA SOPULTEY", ussd: "*110#" }
+  };
+  // =========================================================
+
+  document.getElementById("bizTitle").textContent = BUSINESS_NAME;
+
+  const payForm = document.getElementById("payForm");
+  const payInstructions = document.getElementById("payInstructions");
+  const instructionDetails = document.getElementById("instructionDetails");
+  const copyNumBtn = document.getElementById("copyNumBtn");
+  const copyMsg = document.getElementById("copyMsg");
+  const dialLink = document.getElementById("dialLink");
+  const confirmBtn = document.getElementById("confirmBtn");
+  const historySection = document.getElementById("historySection");
+  const historyList = document.getElementById("historyList");
+
+  let currentOrder = null;
+  renderHistory();
+
+  payForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    const amount = parseFloat(document.getElementById("amount").value).toFixed(2);
+    const phone = document.getElementById("phone").value.trim();
+    const netKey = document.getElementById("network").value;
+    const acc = ACCOUNTS[netKey];
+    const ref = "INV-" + Math.floor(100000 + Math.random() * 900000);
+
+    currentOrder = { amount, phone, network: acc.label, number: acc.number, ref, time: new Date().toLocaleString() };
+
+    instructionDetails.innerHTML =
+      `Send exactly: <strong>GHS ${amount}</strong><br>` +
+      `To (${acc.label}): <div class="momo-num">${acc.number}</div>` +
+      `Account Name: <strong>${acc.name}</strong><br>` +
+      `Reference: <strong>${ref}</strong><br>` +
+      `Customer: ${phone}`;
+
+    dialLink.href = "tel:" + encodeURIComponent(acc.ussd);
+    dialLink.querySelector("button").textContent = `Dial ${acc.label} (${acc.ussd})`;
+
+    payForm.style.display = "none";
+    payInstructions.style.display = "block";
+    copyMsg.textContent = "";
+  });
+
+  copyNumBtn.addEventListener("click", function () {
+    if (!currentOrder) return;
+    navigator.clipboard.writeText(currentOrder.number).then(() => {
+      copyMsg.textContent = "MoMo number copied!";
+    });
+  });
+
+  confirmBtn.addEventListener("click", function () {
+    if (!currentOrder) return;
+    const list = JSON.parse(localStorage.getItem("direct_momo_history") || "[]");
+    list.unshift(currentOrder);
+    localStorage.setItem("direct_momo_history", JSON.stringify(list.slice(0, 15)));
+    renderHistory();
+
+    payForm.reset();
+    payInstructions.style.display = "none";
+    payForm.style.display = "block";
+    currentOrder = null;
+  });
+
+  function renderHistory() {
+    const list = JSON.parse(localStorage.getItem("direct_momo_history") || "[]");
+    if (!list.length) {
+      historySection.style.display = "none";
+      return;
+    }
+    historySection.style.display = "block";
+    historyList.innerHTML = list.map(item => `
+      <div class="history-item">
+        <div>
+          <strong>${item.ref}</strong> (${item.network})<br>
+          <span style="color:#64748b;font-size:0.76rem;">${item.phone} · ${item.time}</span>
+        </div>
+        <div class="history-amount">GHS ${item.amount}</div>
+      </div>
+    `).join("");
+  }
+</script>
+</body>
+</html>
